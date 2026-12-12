@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Last Seen: Responder Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mut:#5b6572;--ac:#1f6feb;--bd:#d9dee5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1318;--card:#171c23;--tx:#e8ecf1;--mut:#9aa5b1;--ac:#5aa2ff;--bd:#2a323c}}
+:root[data-theme="dark"]{--bg:#0f1318;--card:#171c23;--tx:#e8ecf1;--mut:#9aa5b1;--ac:#5aa2ff;--bd:#2a323c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,sans-serif;padding:12px}
+h1{font-size:18px;margin:0 0 2px}p.s{margin:0 0 10px;color:var(--mut);font-size:13px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:10px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+button.on,button.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+canvas{width:100%;max-width:520px;aspect-ratio:1;display:block;border-radius:8px;touch-action:none}
+.st{font-size:13px;color:var(--mut)}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px 6px;border-bottom:1px solid var(--bd);text-align:left}
+.leg{font-size:12px;color:var(--mut)}
+</style></head><body>
+<h1>Last Seen: Responder Dashboard</h1>
+<p class="s">Simulated city. Heat = where the child may be. Squares = cameras (grey = offline). Tap the map to set the last-seen spot.</p>
+<div class="card">
+<div class="row" id="modes"><button data-m="day">Day</button><button data-m="night">Night</button><button data-m="unknown" class="on">Unknown time</button></div>
+<canvas id="c" width="500" height="500"></canvas>
+<div class="leg">Red ring = cameras the system suggests checking now. Blue dot = true child position (simulation only).</div>
+<div class="row" style="margin-top:8px"><button class="p" id="step">Step (1 min)</button><button id="auto">Auto</button><button id="reset">Reset</button></div>
+<div class="st" id="status">Tap the map to set the last-seen location.</div>
+</div>
+<div class="card"><b>Check next (top 6)</b>
+<table><thead><tr><th>#</th><th>Camera</th><th>Prob. here</th><th>Detect</th></tr></thead><tbody id="tb"></tbody></table>
+<p class="leg">Prob. = belief mass at camera cell. Detect = chance this camera sees the child in current mode. System suggests; the responder decides.</p></div>
+<script>
+const N=25,CAMS=140,K=6,LEAK=0.01,cv=document.getElementById('c'),cx=cv.getContext('2d'),S=cv.width/N;
+let mode='unknown',belief,child,t,cams,timer=null,found=false;
+function rnd(a){a=(a+0x6D2B79F5)|0;let x=Math.imul(a^a>>>15,1|a);x^=x+Math.imul(x^x>>>7,61|x);return((x^x>>>14)>>>0)/4294967296}
+let seed=11;const R=()=>rnd(seed++);
+function init(){seed=11;const cells=[...Array(N*N).keys()].sort(()=>R()-.5).slice(0,CAMS);
+ cams=cells.map(p=>({p,on:R()>0.15}));belief=null;child=null;t=0;found=false;stop();draw();upd('Tap the map to set the last-seen location.');tbl([])}
+const dp=c=>!c.on?0:({day:.8,night:.45,unknown:.55})[mode];
+const tdp=c=>!c.on?0:(mode==='day'?.8:.45);
+function spread(b){const o=new Float64Array(N*N);for(let x=0;x<N;x++)for(let y=0;y<N;y++){const v=b[x*N+y];if(!v)continue;o[x*N+y]+=v*.4;for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){if(!dx&&!dy)continue;const nx=Math.min(N-1,Math.max(0,x+dx)),ny=Math.min(N-1,Math.max(0,y+dy));o[nx*N+ny]+=v*.6/8}}
+ let s=0;for(let i=0;i<o.length;i++){o[i]=(1-LEAK)*o[i]+LEAK/(N*N);s+=o[i]}for(let i=0;i<o.length;i++)o[i]/=s;return o}
+function top(){return cams.map((c,i)=>({i,s:belief[c.p]*dp(c)})).sort((a,b)=>b.s-a.s).slice(0,K)}
+function draw(pk=[]){const css=getComputedStyle(document.documentElement);cx.fillStyle=css.getPropertyValue('--card');cx.fillRect(0,0,500,500);
+ if(belief){let m=Math.max(...belief);for(let i=0;i<N*N;i++){const v=Math.sqrt(belief[i]/m);if(v>.02){cx.fillStyle=`rgba(230,60,40,${Math.min(.9,v)})`;cx.fillRect(Math.floor(i/N)*S,(i%N)*S,S,S)}}}
+ cams.forEach(c=>{const x=Math.floor(c.p/N)*S,y=(c.p%N)*S;cx.fillStyle=c.on?'#2b6cb0':'#9aa0a6';cx.fillRect(x+S*.3,y+S*.3,S*.4,S*.4)});
+ cx.strokeStyle='#d6336c';cx.lineWidth=2;pk.forEach(k=>{const p=cams[k.i].p;cx.beginPath();cx.arc(Math.floor(p/N)*S+S/2,(p%N)*S+S/2,S*.7,0,7);cx.stroke()});
+ if(child!=null){cx.fillStyle='#1f6feb';cx.beginPath();cx.arc(Math.floor(child/N)*S+S/2,(child%N)*S+S/2,S*.35,0,7);cx.fill()}}
+function tbl(pk){document.getElementById('tb').innerHTML=pk.map((k,j)=>`<tr><td>${j+1}</td><td>cam ${k.i} (${Math.floor(cams[k.i].p/N)},${cams[k.i].p%N})</td><td>${(belief[cams[k.i].p]*100).toFixed(1)}%</td><td>${(dp(cams[k.i])*100)|0}%</td></tr>`).join('')}
+function upd(s){document.getElementById('status').textContent=s}
+function step(){if(!belief||found)return;t++;let cxp=Math.floor(child/N),cyp=child%N;
+ cxp=Math.min(N-1,Math.max(0,cxp+Math.floor(R()*3)-1));cyp=Math.min(N-1,Math.max(0,cyp+Math.floor(R()*3)-1));child=cxp*N+cyp;
+ belief=spread(belief);const pk=top();
+ for(const k of pk){const c=cams[k.i];if(c.p===child&&R()<tdp(c)){found=true;stop();draw(pk);tbl(pk);upd(`Child spotted by camera ${k.i} after ${t} min. Responders dispatched.`);return}
+  belief[c.p]*=(1-dp(c))}
+ let s=0;for(const v of belief)s+=v;for(let i=0;i<belief.length;i++)belief[i]/=s;
+ const nx=top();draw(nx);tbl(nx);upd(`Minute ${t}: not found yet. Checked ${pk.length} cameras. Next suggestions shown.`)}
+function stop(){if(timer){clearInterval(timer);timer=null;document.getElementById('auto').classList.remove('on')}}
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*N),y=Math.floor((e.clientY-r.top)/r.height*N);
+ child=x*N+y;belief=new Float64Array(N*N);belief[child]=1;t=0;found=false;stop();const pk=top();draw(pk);tbl(pk);upd('Last seen set. Press Step or Auto.')});
+document.getElementById('step').onclick=step;
+document.getElementById('auto').onclick=function(){if(timer){stop();return}this.classList.add('on');timer=setInterval(step,350)};
+document.getElementById('reset').onclick=init;
+document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x===b));if(belief){const pk=top();draw(pk);tbl(pk)}});
+init();
+</script><p style="text-align:center;font:13px system-ui;color:#888;margin:8px 0 20px">Built by Tuhi · Global AI &amp; Robotics Hackathon 2026 · <a href="index.html" style="color:inherit">All demos</a></p>
+</body></html>
