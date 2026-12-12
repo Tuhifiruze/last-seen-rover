@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>3D Field Simulation: Rover Locates a Missing Child</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fbf4e6;--card:#fff;--tx:#14181f;--mut:#5b6572;--ac:#d6338a;--bd:#e6dcc6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14101a;--card:#1d1726;--tx:#f1ecf6;--mut:#a79db4;--ac:#ff7ab8;--bd:#352b44}}
+:root[data-theme="dark"]{--bg:#14101a;--card:#1d1726;--tx:#f1ecf6;--mut:#a79db4;--ac:#ff7ab8;--bd:#352b44}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,sans-serif;padding:12px}
+h1{font-size:18px;margin:0 0 2px}.s{color:var(--mut);font-size:13px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:10px}
+#w{position:relative;height:62vh;min-height:360px;border-radius:8px;overflow:hidden;touch-action:none;background:#a8d4f5}
+#w canvas{display:block;width:100%;height:100%}
+.bx{position:absolute;pointer-events:none;border:2px solid #7fe7ff;border-radius:4px;display:none;font:11px ui-monospace,Menlo,monospace;color:#0b1016}
+.bx span{position:absolute;left:-2px;top:-17px;background:#7fe7ff;padding:1px 4px;white-space:nowrap}
+.bx.sc{border-color:#ffb3da}.bx.sc span{background:#ffb3da}.bx.lk{border-color:#ff3d9a}.bx.lk span{background:#ff3d9a;color:#fff}
+.pn{position:absolute;background:rgba(24,12,30,.82);color:#f5eefa;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5}
+#d{left:8px;top:8px;max-width:190px}#r{right:8px;top:8px;min-width:150px}
+#cap{font-size:16px;font-weight:600;margin:8px 0 6px;min-height:46px}
+#steps{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;padding:0;list-style:none}
+#steps li{font-size:12px;padding:4px 8px;border-radius:99px;border:1px solid var(--bd);color:var(--mut)}
+#steps li.on{background:var(--ac);color:#fff;border-color:var(--ac)}#steps li.done{color:var(--tx)}
+.row{display:flex;gap:6px;flex-wrap:wrap}button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+.n{font-size:12px;color:var(--mut)}.bar{display:inline-block;height:8px;background:#ffd21f;border-radius:4px;vertical-align:middle}
+</style></head><body>
+<h1>3D field simulation: rover locates a missing child</h1>
+<p class="s">Drag to rotate, pinch or scroll to zoom. Scores are illustrative.</p>
+<div class="card">
+<div id="w"><div class="pn" id="d"><b>Missing child</b><br>Yellow jacket, backpack, about 1.1 m tall</div><div class="pn" id="r" style="display:none"></div></div>
+<div id="cap"></div><ol id="steps"></ol>
+<div class="row"><button id="pp">Pause</button><button id="rs">Restart</button><button id="sp">Speed 1x</button><button id="cm">Camera: Overview</button></div>
+<p class="n">Simulation only, low-poly figures. The rover observes; a human operator confirms every match. No GPS: odometry plus landmarks (trees).</p>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const s=.03,WX=p=>(p-400)*s,WZ=p=>(p-260)*s,wrap=document.getElementById('w');
+const rd=new THREE.WebGLRenderer({antialias:true});rd.shadowMap.enabled=true;rd.setPixelRatio(Math.min(2,devicePixelRatio));wrap.insertBefore(rd.domElement,wrap.firstChild);
+const sc=new THREE.Scene();sc.background=new THREE.Color('#a8d4f5');sc.fog=new THREE.Fog('#a8d4f5',40,90);
+const cam=new THREE.PerspectiveCamera(50,1,.1,200);
+sc.add(new THREE.HemisphereLight(0xd8ecff,0x55703a,.75));
+const sun=new THREE.DirectionalLight(0xfff0d0,1.05);sun.position.set(10,22,8);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-18,right:18,top:14,bottom:-14,near:1,far:60});sc.add(sun);
+let seed=7;const R=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.85,flatShading:true},o||{}));
+// ground
+const tc=document.createElement('canvas');tc.width=tc.height=256;const x=tc.getContext('2d');x.fillStyle='#5f8c4b';x.fillRect(0,0,256,256);
+for(let i=0;i<3500;i++){x.fillStyle=['#6a9855','#46723a','#79a35f','#3f6a35'][i%4];x.globalAlpha=.5;x.fillRect(R()*256,R()*256,2,2)}
+const gt=new THREE.CanvasTexture(tc);gt.wrapS=gt.wrapT=THREE.RepeatWrapping;gt.repeat.set(10,7);
+const gd=new THREE.Mesh(new THREE.PlaneGeometry(40,28),new THREE.MeshStandardMaterial({map:gt,roughness:1}));gd.rotation.x=-Math.PI/2;gd.receiveShadow=true;sc.add(gd);
+const PATH=[[-20,520],[150,400],[300,310],[520,262],[700,130],[830,60]];
+for(let i=0;i<PATH.length-1;i++){const a=[WX(PATH[i][0]),WZ(PATH[i][1])],b=[WX(PATH[i+1][0]),WZ(PATH[i+1][1])],L=Math.hypot(b[0]-a[0],b[1]-a[1]);
+ const m=new THREE.Mesh(new THREE.BoxGeometry(L+.6,.03,1.8),M('#d3c39d'));m.position.set((a[0]+b[0])/2,.02,(a[1]+b[1])/2);m.rotation.y=-Math.atan2(b[1]-a[1],b[0]-a[0]);m.receiveShadow=true;sc.add(m)}
+for(let i=0;i<160;i++){const f=new THREE.Mesh(new THREE.SphereGeometry(.06,5,4),M(['#ffd21f','#ff6fae','#fff'][i%3]));f.position.set((R()-.5)*38,.06,(R()-.5)*26);sc.add(f)}
+for(let i=0;i<10;i++){const r=new THREE.Mesh(new THREE.DodecahedronGeometry(.2+R()*.2),M('#8b9096'));r.position.set((R()-.5)*36,.12,(R()-.5)*24);r.castShadow=true;sc.add(r)}
+// trees
+const OBS=[{x:260,y:240,r:40},{x:400,y:360,r:45},{x:620,y:200,r:46}];
+OBS.forEach(o=>{const t=new THREE.Group();t.position.set(WX(o.x),0,WZ(o.y));
+ const tr=new THREE.Mesh(new THREE.CylinderGeometry(.16,.24,1.3,7),M('#6b4a2f'));tr.position.y=.65;tr.castShadow=true;t.add(tr);
+ const k=o.r*s*1.35;[[0,1.9,0,1],[.7,1.5,.3,.7],[-.7,1.5,-.2,.7],[.2,1.4,-.8,.65],[-.3,1.5,.8,.65],[0,2.5,0,.6]].forEach((b,i)=>{
+  const c=new THREE.Mesh(new THREE.IcosahedronGeometry(k*b[3],1),M(['#3b7436','#2f6a30','#4a8a42'][i%3]));c.position.set(b[0]*k/1.3,b[1],b[2]*k/1.3);c.castShadow=true;t.add(c)});sc.add(t)});
+// people
+function person(col,pack,h,hair){const g=new THREE.Group(),sk=M('#edc29b');
+ const part=(geo,mat,px,py,pz)=>{const m=new THREE.Mesh(geo,mat);m.position.set(px,py,pz);m.castShadow=true;return m};
+ const lg=(px)=>{const p=new THREE.Group();p.position.set(px,.82,0);const m=part(new THREE.BoxGeometry(.17,.8,.2),M('#2b2f3a'),0,-.4,0);p.add(m);g.add(p);return p};
+ const ar=(px)=>{const p=new THREE.Group();p.position.set(px,1.4,0);p.add(part(new THREE.BoxGeometry(.12,.55,.13),M(col),0,-.27,0));p.add(part(new THREE.SphereGeometry(.07,6,5),sk,0,-.58,0));g.add(p);return p};
+ g.userData={lL:lg(-.11),lR:lg(.11),aL:ar(-.31),aR:ar(.31)};
+ g.add(part(new THREE.BoxGeometry(.5,.62,.26),M(col),0,1.12,0));
+ g.add(part(new THREE.SphereGeometry(.14,10,8),sk,0,1.62,0));
+ g.add(part(new THREE.SphereGeometry(.15,10,8,0,6.29,0,1.9),M(hair),0,1.63,-.01));
+ if(pack)g.add(part(new THREE.BoxGeometry(.36,.44,.18),M('#34343e'),0,1.12,-.22));
+ g.scale.setScalar(h/1.75);sc.add(g);return g}
+// rover
+const rv=new THREE.Group();
+[-.45,.45].forEach(px=>{const t=new THREE.Mesh(new THREE.BoxGeometry(.2,.3,1.2),M('#1b1d21'));t.position.set(px,.2,0);t.castShadow=true;rv.add(t)});
+const bd=new THREE.Mesh(new THREE.BoxGeometry(.7,.3,1.0),M('#e86aa6',{roughness:.5}));bd.position.y=.42;bd.castShadow=true;rv.add(bd);
+const dk=new THREE.Mesh(new THREE.BoxGeometry(.5,.12,.6),M('#7a2a58'));dk.position.set(0,.63,-.05);rv.add(dk);
+const cm=new THREE.Mesh(new THREE.BoxGeometry(.34,.12,.06),M('#101820'));cm.position.set(0,.5,.52);rv.add(cm);
+[-.08,.08].forEach(px=>{const l=new THREE.Mesh(new THREE.SphereGeometry(.03,6,5),new THREE.MeshBasicMaterial({color:'#9ff'}));l.position.set(px,.5,.56);rv.add(l)});
+const ld=new THREE.Group();ld.position.set(0,.8,-.05);ld.add(new THREE.Mesh(new THREE.CylinderGeometry(.1,.1,.14,10),M('#fff3a8')));
+const bm=new THREE.Mesh(new THREE.RingGeometry(.2,3.2,24,1,0,.55),new THREE.MeshBasicMaterial({color:'#ff9fd0',transparent:true,opacity:.32,side:THREE.DoubleSide,depthWrite:false}));
+bm.rotation.x=-Math.PI/2;bm.position.y=-.7;ld.add(bm);rv.add(ld);sc.add(rv);
+// lock ring
+const lk=new THREE.Mesh(new THREE.RingGeometry(.9,1,40),new THREE.MeshBasicMaterial({color:'#ff3d9a',transparent:true,opacity:.9,side:THREE.DoubleSide}));lk.rotation.x=-Math.PI/2;lk.position.y=.06;lk.visible=false;sc.add(lk);
+// state
+const FEATS=['yellow jacket','backpack','height ~1.1 m'];
+const STEPS=['1 Explore','2 Scan','3 Rank','4 Operator OK','5 Lock + track','6 Found'],IDX={EXPLORE:0,SCAN:1,RANK:2,CONFIRM:3,TRACK:4,FOUND:5};
+const CAP={EXPLORE:'Exploring and avoiding trees. No GPS: position from wheel odometry plus landmarks.',RANK:'Ranking every person scanned by how well they match the description.',CONFIRM:'The operator checks the video and taps CONFIRM. The rover never decides alone.',TRACK:'Locked on. The rover follows at a safe distance.',OCC:'Child is hidden behind the tree. The rover predicts where they will reappear (pink ring).',FOUND:'Child located. Position sent to responders.'};
+const PTS=[[150,330],[150,180],[330,100],[500,200],[530,340]];
+const FD=[['A',170,110,'#f4ea6c',false,1.75,3.1,'#3a2a1c',[1,0,0],.58,.96],['B',430,110,'#ff6fae',true,1.7,-1.4,'#c9a24a',[0,1,0],.15,.93],['C',620,340,'#ffc400',true,1.1,1.2,'#2a1a12',[1,1,1],.91,.97]];
+let S,T=0,paused=false,spd=1,last=0;const labels=[];
+FD.forEach(()=>{const d=document.createElement('div');d.className='bx';d.innerHTML='<span></span>';wrap.appendChild(d);labels.push(d)});
+const figs3=FD.map(f=>person(f[3],f[4],f[5],f[7]));
+function reset(){S={ph:'EXPLORE',t:0,i:0,x:50,y:470,ang:0,cur:null,er:10,est:null,occ:false,w:0,
+ figs:FD.map(f=>({id:f[0],x:f[1],y:f[2],ang:f[6],f:f[8],sc:f[9],cf:f[10],done:false}))}}
+function aim(tx,ty,dt){const t=Math.atan2(tx-S.x,-(ty-S.y));let d=t-S.ang;d=Math.atan2(Math.sin(d),Math.cos(d));S.ang+=d*Math.min(1,8*dt)}
+function go(tx,ty,sp,dt){const dx=tx-S.x,dy=ty-S.y,d=Math.hypot(dx,dy);if(d<3)return true;const m=Math.min(d,sp*dt);S.x+=dx/d*m;S.y+=dy/d*m;aim(tx,ty,dt);return false}
+function upd(dt){const C=S.figs[2];S.t+=dt;
+ if(S.ph==='EXPLORE'){const f=S.figs.find(f=>!f.done&&Math.hypot(f.x-S.x,f.y-S.y)<115);if(f){S.ph='SCAN';S.cur=f;S.t=0;return}
+  if(go(PTS[S.i][0],PTS[S.i][1],120,dt)){S.i++;if(S.i>=PTS.length){S.ph='RANK';S.t=0}}}
+ else if(S.ph==='SCAN'){aim(S.cur.x,S.cur.y,dt);if(S.t>2.4){S.cur.done=true;S.ph=S.figs.every(f=>f.done)?'RANK':'EXPLORE';S.cur=null;S.t=0}}
+ else if(S.ph==='RANK'){if(S.t>3){S.ph='CONFIRM';S.t=0}}
+ else if(S.ph==='CONFIRM'){if(S.t>2.6){S.ph='TRACK';S.t=0;S.est={x:C.x,y:C.y}}}
+ else if(S.ph==='TRACK'){C.y-=38*dt;C.ang=0;S.w+=dt*7;S.occ=Math.abs(C.y-200)<38;
+  if(S.occ){S.est.y-=38*dt;S.er=Math.min(38,S.er+14*dt)}else{S.est.x=C.x;S.est.y+=(C.y-S.est.y)*Math.min(1,6*dt);S.er=Math.max(10,S.er-30*dt)}
+  go(S.est.x-95,S.est.y+35,100,dt);aim(S.est.x,S.est.y,dt);if(C.y<95){S.ph='FOUND';S.t=0}}}
+// camera rig
+const rig={yaw:.5,pitch:.8,dist:30,mode:0,tg:new THREE.Vector3()};
+function camUpd(){const want=rig.mode?new THREE.Vector3(WX(S.x),.6,WZ(S.y)):new THREE.Vector3(0,0,0);rig.tg.lerp(want,.1);
+ cam.position.set(rig.tg.x+rig.dist*Math.cos(rig.pitch)*Math.sin(rig.yaw),rig.tg.y+rig.dist*Math.sin(rig.pitch),rig.tg.z+rig.dist*Math.cos(rig.pitch)*Math.cos(rig.yaw));cam.lookAt(rig.tg)}
+const ptr=new Map();let pd=0;
+wrap.addEventListener('pointerdown',e=>{wrap.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY])});
+wrap.addEventListener('pointermove',e=>{if(!ptr.has(e.pointerId))return;const p=ptr.get(e.pointerId);
+ if(ptr.size===1){rig.yaw-=(e.clientX-p[0])*.008;rig.pitch=Math.min(1.45,Math.max(.15,rig.pitch+(e.clientY-p[1])*.006))}
+ ptr.set(e.pointerId,[e.clientX,e.clientY]);
+ if(ptr.size===2){const [a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd)rig.dist=Math.min(60,Math.max(6,rig.dist*pd/d));pd=d}});
+const up=e=>{ptr.delete(e.pointerId);pd=0};wrap.addEventListener('pointerup',up);wrap.addEventListener('pointercancel',up);
+wrap.addEventListener('wheel',e=>{e.preventDefault();rig.dist=Math.min(60,Math.max(6,rig.dist*(1+e.deltaY*.001)))},{passive:false});
+// hud
+let pk='';const rp=document.getElementById('r');
+function panel(){const f=S.cur,p=Math.min(1,S.t/2.4);let h='',vis=true;
+ if(S.ph==='SCAN'){h='<b>Robot cam: person '+f.id+'</b><br>'+FEATS.map((n,k)=>p>(k+.5)/3.2?'<span style="color:'+(f.f[k]?'#8dffb0':'#ffa59b')+'">'+(f.f[k]?'✓ ':'✗ ')+n+'</span><br>':'').join('')+'<span class="bar" style="width:'+(p*130)+'px"></span>'}
+ else if(S.ph==='RANK'||S.ph==='CONFIRM'){const q=Math.min(1,S.t/1.2);h='<b>Match score</b><br>'+[...S.figs].sort((a,b)=>b.sc-a.sc).map(f=>f.id+' <span class="bar" style="width:'+(f.sc*q*100)+'px;background:'+(f.sc>.8?'#ffd21f':'#c98ab0')+'"></span> '+f.sc.toFixed(2)).join('<br>');
+  if(S.ph==='CONFIRM')h+='<br><b>Operator:</b> candidate C<br><span style="background:'+(S.t>1.6?'#2f9d57':'#5b6572')+';padding:2px 10px;border-radius:5px">CONFIRM</span>'}
+ else if(S.ph==='FOUND')h='<b style="color:#8dffb0;font-size:14px">Child located</b><br>Alert sent to responders';
+ else if(S.ph==='TRACK')h='<b>'+(S.occ?'Predicted position':'Locked: ID C')+'</b><br>error ±'+(S.er/10).toFixed(1)+' m';
+ else vis=false;
+ const k=S.ph+Math.floor(S.t*8)+S.occ;if(k!==pk){pk=k;rp.innerHTML=h}rp.style.display=vis?'block':'none'}
+function draw(){const C=S.figs[2];
+ rv.position.set(WX(S.x),0,WZ(S.y));rv.rotation.y=Math.PI-S.ang;ld.rotation.y=T*3;bm.visible=(S.ph==='EXPLORE'||S.ph==='SCAN');
+ S.figs.forEach((f,i)=>{const g=figs3[i],mv=i===2&&S.ph==='TRACK',w=mv?S.w:0;g.position.set(WX(f.x),0,WZ(f.y));g.rotation.y=Math.PI-f.ang+(mv?0:Math.sin(T*1.5+i*2)*.06);
+  const u=g.userData;u.lL.rotation.x=Math.sin(w)*.6;u.lR.rotation.x=-Math.sin(w)*.6;u.aL.rotation.x=-Math.sin(w)*.5;u.aR.rotation.x=Math.sin(w)*.5;
+  const d=labels[i],track=S.ph==='TRACK'||S.ph==='FOUND',near=Math.hypot(f.x-S.x,f.y-S.y)<150,hid=i===2&&S.occ&&S.ph==='TRACK';
+  if(hid||(track&&i!==2)||!(near||(track&&i===2))){d.style.display='none';return}
+  const a=new THREE.Vector3(WX(f.x),0,WZ(f.y)).project(cam),b=new THREE.Vector3(WX(f.x),FD[i][5]+.15,WZ(f.y)).project(cam),W=wrap.clientWidth,H=wrap.clientHeight;
+  const sx=(a.x+1)/2*W,y0=(1-a.y)/2*H,y1=(1-b.y)/2*H,hh=Math.abs(y0-y1),ww=hh*.6;
+  d.style.display='block';d.style.left=(sx-ww/2)+'px';d.style.top=Math.min(y0,y1)+'px';d.style.width=ww+'px';d.style.height=hh+'px';
+  d.className='bx'+(track?' lk':S.cur===f?' sc':'');d.firstChild.textContent=track?'ID C LOCKED':'person '+f.cf.toFixed(2)+(f.done?'  match '+f.sc.toFixed(2):'')});
+ lk.visible=(S.ph==='TRACK'&&S.est)||S.ph==='FOUND';
+ if(S.est&&lk.visible){lk.position.x=WX(S.est.x);lk.position.z=WZ(S.est.y);const r=(S.er*s+.5)*(1+Math.sin(T*6)*.06);lk.scale.set(r,r,r);lk.material.opacity=S.occ?.55+Math.sin(T*8)*.35:.9}
+ camUpd();rd.render(sc,cam);panel();
+ const key=S.ph==='TRACK'&&S.occ?'OCC':S.ph==='SCAN'?null:S.ph;
+ document.getElementById('cap').textContent=key?CAP[key]:'Person '+S.cur.id+' detected. Comparing jacket colour, backpack and height with the description.';
+ const n=IDX[S.ph];document.querySelectorAll('#steps li').forEach((li,k)=>li.className=k===n?'on':k<n?'done':'')}
+function size(){const w=wrap.clientWidth,h=wrap.clientHeight;rd.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
+addEventListener('resize',size);
+function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;T+=dt;if(!paused)upd(dt*spd);draw();requestAnimationFrame(loop)}
+document.getElementById('steps').innerHTML=STEPS.map(q=>'<li>'+q+'</li>').join('');
+document.getElementById('pp').onclick=function(){paused=!paused;this.textContent=paused?'Play':'Pause'};
+document.getElementById('rs').onclick=reset;
+document.getElementById('sp').onclick=function(){spd=spd===1?2:1;this.textContent='Speed '+spd+'x'};
+document.getElementById('cm').onclick=function(){rig.mode=1-rig.mode;rig.dist=rig.mode?12:30;this.textContent='Camera: '+(rig.mode?'Follow rover':'Overview')};
+reset();size();requestAnimationFrame(loop);
+</script><p style="text-align:center;font:13px system-ui;color:#888;margin:8px 0 20px">Built by Tuhi · Global AI &amp; Robotics Hackathon 2026 · <a href="index.html" style="color:inherit">All demos</a></p>
+</body></html>
